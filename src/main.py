@@ -18,6 +18,8 @@ def init_db():
                 vehicle_id TEXT,
                 line_id TEXT,
                 delta_seconds REAL,
+                weekday INTEGER,
+                peak_hour BOOLEAN,
                 recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
@@ -29,10 +31,34 @@ def init_db():
                 naptan_id TEXT,
                 station_name TEXT,
                 delta_seconds REAL,
+                weekday INTEGER,
+                peak_hour BOOLEAN,
                 recorded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         ''')
         conn.commit()
+
+def get_day_of_the_week(time_str:str) -> int:
+    clean_str = time_str.split('.')[0].replace('Z', '')
+    dt = datetime.strptime(clean_str, "%Y-%m-%dT%H:%M:%S")
+
+    return dt.weekday()
+
+def is_peak_hour(date:str, day_of_the_week:int) -> bool:
+    hour = date.split("T")[1].split(":")[0]
+    hour = int(hour)
+
+    if 0 <= day_of_the_week < 5:
+        if 5 < hour < 10 or 15 < hour < 20: 
+            return True
+        else:
+            return False
+        
+    else:
+        if 11 < hour < 19:
+            return True
+        else:
+            return False  
 
 def parse_tfl_time(time_str: str) -> datetime:
     """Parses TfL ISO 8601 timestamps into a UTC timezone-aware datetime."""
@@ -74,22 +100,25 @@ def track_predictions(mode: str = "tube", poll_interval: int = 15):
 
                 # Condition 1: Train has arrived at the platform
                 if current_loc == "At Platform" or item.get("timeToStation", 999) <= 1:
-                    print("Train is at a platform")
                     if track_key in tracked_predictions:
                         predicted_time = tracked_predictions[track_key]
 
                         delta_seconds = (current_time - predicted_time).total_seconds()
 
+                        day_of_the_week = get_day_of_the_week(expected_str)
+
+                        peak_hour = is_peak_hour(expected_str, day_of_the_week)
+
                         try:
                             with sqlite3.connect(DB_NAME) as conn:
                                 cursor = conn.cursor()
                                 cursor.execute(
-                                    "INSERT INTO train_stats (vehicle_id, line_id, delta_seconds) VALUES (?, ?, ?)",
-                                    (vehicle_id, line_id, delta_seconds)
+                                    "INSERT INTO train_stats (vehicle_id, line_id, delta_seconds, weekday, peak_hour) VALUES (?, ?, ?, ?, ?)",
+                                    (vehicle_id, line_id, delta_seconds, day_of_the_week, peak_hour)
                                 )
                                 cursor.execute(
-                                    "INSERT INTO station_stats (naptan_id, station_name, delta_seconds) VALUES (?, ?, ?)",
-                                    (naptan_id, station_name, delta_seconds)
+                                    "INSERT INTO station_stats (naptan_id, station_name, delta_seconds,  weekday, peak_hour) VALUES (?, ?, ?, ?, ?)",
+                                    (naptan_id, station_name, delta_seconds, day_of_the_week, peak_hour)
                                 )
                                 conn.commit()
                                 print("Commited changes")
