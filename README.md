@@ -41,7 +41,7 @@ Public transit APIs often exhibit systematic, predictable biases (e.g., overly o
 
 * **Backend / Engine:** Python 3.10+, Flask, Threading
 * **Machine Learning:** LightGBM (`lgb`), Pandas, NumPy
-* **Database:** SQLite (`tfl_predictions_cloud.db`)
+* **Database:** SQLite (`tfl_predictions.db`)
 * **Data Source:** Transport for London (TfL) Open API
 
 ---

@@ -21,7 +21,7 @@ import sqlite3
 from flask import Flask, jsonify, render_template
 from pandas.api.types import CategoricalDtype
 
-DB_NAME = "tfl_predictions_cloud.db"
+DB_NAME = "tfl_predictions.db"
 RETRAIN_INTERVAL = 500      
 MIN_SAMPLES_TO_TRAIN = 100   
 MAX_EVENTS = 60              
