@@ -1,0 +1,476 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Model vs TfL</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --bg: #0a0d12;
+    --panel: #12161d;
+    --panel-raised: #171c24;
+    --line: #232933;
+    --text: #e8e6de;
+    --text-dim: #7d8592;
+    --tfl-red: #dc241f;
+    --model-cyan: #29abe2;
+    --amber: #ffb300;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    min-height: 100vh;
+  }
+
+  .display { font-family: 'Space Grotesk', sans-serif; }
+
+  header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 28px 32px 20px;
+    border-bottom: 1px solid var(--line);
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  header h1 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 26px;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+
+  header h1 span.vs { color: var(--text-dim); font-weight: 500; margin: 0 6px; }
+  header h1 span.model { color: var(--model-cyan); }
+  header h1 span.tfl { color: var(--tfl-red); }
+
+  .status-strip {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 13px;
+    color: var(--text-dim);
+  }
+
+  .dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--text-dim);
+    display: inline-block;
+    margin-right: 6px;
+  }
+  .dot.live { background: #35d07f; box-shadow: 0 0 8px #35d07f88; animation: pulse 2s infinite; }
+  .dot.error { background: var(--tfl-red); box-shadow: 0 0 8px #dc241f88; }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+
+  main {
+    max-width: 1040px;
+    margin: 0 auto;
+    padding: 28px 32px 60px;
+    display: flex;
+    flex-direction: column;
+    gap: 28px;
+  }
+
+  /* Scoreboard */
+  .scoreboard {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    overflow: hidden;
+  }
+
+  .score-side {
+    padding: 26px 20px;
+    text-align: center;
+  }
+
+  .score-side.model { border-right: 1px solid var(--line); }
+  .score-side.tfl { border-left: 1px solid var(--line); }
+
+  .score-label {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    color: var(--text-dim);
+    margin-bottom: 10px;
+  }
+  .score-label.model { color: var(--model-cyan); }
+  .score-label.tfl { color: var(--tfl-red); }
+
+  .score-digits {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 64px;
+    line-height: 1;
+    color: var(--text);
+  }
+
+  .score-digits.flip { animation: flip 0.5s ease; }
+  @keyframes flip {
+    0%   { transform: scaleY(1); }
+    45%  { transform: scaleY(0.15); opacity: 0.5; }
+    55%  { transform: scaleY(0.15); opacity: 0.5; }
+    100% { transform: scaleY(1); }
+  }
+
+  .score-ties {
+    text-align: center;
+    padding: 0 22px;
+    color: var(--text-dim);
+  }
+  .score-ties .score-label { color: var(--text-dim); }
+  .score-ties .score-digits { font-size: 34px; color: var(--text-dim); }
+
+  /* Stat chips */
+  .chips {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .chip {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 8px 14px;
+    font-size: 12.5px;
+    color: var(--text-dim);
+  }
+  .chip b { color: var(--text); font-weight: 600; }
+
+  /* Panels */
+  .panel {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    padding: 20px;
+  }
+  .panel h2 {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 14px;
+    font-weight: 700;
+    margin: 0 0 16px;
+    color: var(--text);
+  }
+  .panel h2 .sub { color: var(--text-dim); font-weight: 400; font-size: 12.5px; margin-left: 8px; }
+
+  #chart-wrap { position: relative; height: 220px; }
+
+  .empty-state {
+    color: var(--text-dim);
+    font-size: 13px;
+    text-align: center;
+    padding: 30px 0;
+  }
+
+  /* Ticker */
+  .ticker { display: flex; flex-direction: column; gap: 0; max-height: 420px; overflow-y: auto; }
+  .ticker-row {
+    display: grid;
+    grid-template-columns: 90px 1fr 70px 70px 90px;
+    gap: 10px;
+    align-items: center;
+    padding: 10px 4px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12.5px;
+    animation: slide-in 0.35s ease;
+  }
+  .ticker-row:last-child { border-bottom: none; }
+
+  @keyframes slide-in {
+    from { transform: translateY(-6px); opacity: 0; }
+    to   { transform: translateY(0); opacity: 1; }
+  }
+
+  .line-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #0a0d12;
+    text-align: center;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .station-name { color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .off-val { color: var(--text-dim); text-align: right; }
+
+  .winner-tag { text-align: right; font-weight: 600; }
+  .winner-tag.model { color: var(--model-cyan); }
+  .winner-tag.tfl { color: var(--tfl-red); }
+  .winner-tag.tie { color: var(--text-dim); }
+
+  .ticker-head {
+    display: grid;
+    grid-template-columns: 90px 1fr 70px 70px 90px;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--text-dim);
+    padding: 0 4px 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  footer {
+    text-align: center;
+    color: var(--text-dim);
+    font-size: 11.5px;
+    padding: 20px;
+  }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--line); border-radius: 4px; }
+
+  /* Accuracy panel */
+  .accuracy-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+  .accuracy-head {
+    font-family: 'Space Grotesk', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    letter-spacing: 0.06em;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  .accuracy-head.model { color: var(--model-cyan); }
+  .accuracy-head.tfl { color: var(--tfl-red); }
+  .accuracy-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 12px;
+    padding: 8px 0;
+    font-size: 12.5px;
+    border-bottom: 1px solid var(--line);
+  }
+  .accuracy-row:last-child { border-bottom: none; }
+  .accuracy-label { color: var(--text-dim); white-space: nowrap; }
+  .accuracy-value { color: var(--text); text-align: right; }
+  .accuracy-value .dim { color: var(--text-dim); }
+  .accuracy-edge {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--line);
+    text-align: center;
+    font-size: 13px;
+    color: var(--text-dim);
+    min-height: 1.2em;
+  }
+  .accuracy-edge b.model { color: var(--model-cyan); }
+  .accuracy-edge b.tfl { color: var(--tfl-red); }
+  @media (max-width: 560px) {
+    .accuracy-grid { grid-template-columns: 1fr; gap: 4px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1><span class="model">MODEL</span><span class="vs">vs</span><span class="tfl">TFL</span></h1>
+  <div class="status-strip">
+    <span><span id="status-dot" class="dot"></span><span id="status-text">connecting…</span></span>
+    <span id="last-poll">—</span>
+  </div>
+</header>
+
+<main>
+
+  <div class="scoreboard">
+    <div class="score-side model">
+      <div class="score-label model">MODEL</div>
+      <div class="score-digits" id="score-model">0</div>
+    </div>
+    <div class="score-ties">
+      <div class="score-label">TIES</div>
+      <div class="score-digits" id="score-ties">0</div>
+    </div>
+    <div class="score-side tfl">
+      <div class="score-label tfl">TFL</div>
+      <div class="score-digits" id="score-tfl">0</div>
+    </div>
+  </div>
+
+  <div class="chips">
+    <div class="chip">Mode: <b id="chip-mode">tube</b></div>
+    <div class="chip">Model trained on: <b id="chip-trained">0</b> records</div>
+    <div class="chip">Currently tracking: <b id="chip-tracked">0</b> trains</div>
+  </div>
+
+  <div class="panel">
+    <h2>Win rate over time <span   class="sub">model's share of decided duels</span></h2>
+    <div id="chart-wrap">
+      <canvas id="winrate-chart"></canvas>
+      <div id="chart-empty" class="empty-state">Waiting for the first duel to resolve…</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Recent duels <span class="sub">most recent first</span></h2>
+    <div class="ticker-head">
+      <span>LINE</span><span>STATION</span><span style="text-align:right">TFL Δ</span><span style="text-align:right">MODEL Δ</span><span style="text-align:right">WINNER</span>
+    </div>
+    <div class="ticker" id="ticker">
+      <div class="empty-state">No arrivals recorded yet — the board fills in as trains reach platforms.</div>
+    </div>
+  </div>
+
+</main>
+
+<footer>polling /api/state every 3s · scores persist to tfl_predictions.db</footer>
+
+<script>
+const LINE_COLORS = {
+  bakerloo: "#B36305", central: "#E32017", circle: "#FFD300", district: "#00782A",
+  "hammersmith-city": "#F3A9BB", jubilee: "#A0A5A9", metropolitan: "#9B0056",
+  northern: "#000000", piccadilly: "#003688", victoria: "#0098D4",
+  "waterloo-city": "#95CDBA", elizabeth: "#6950A1", dlr: "#00A4A7",
+  "london-overground": "#EE7C0E", overground: "#EE7C0E", tram: "#84B817", unknown: "#3a4150",
+};
+function lineTextColor(hex) {
+  // rough luminance check so badge text stays legible on light line colors
+  const c = hex.replace('#','');
+  const r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16);
+  const lum = (0.299*r + 0.587*g + 0.114*b) / 255;
+  return lum > 0.6 ? '#0a0d12' : '#e8e6de';
+}
+
+let lastScore = { model: 0, tfl: 0, ties: 0 };
+let chart = null;
+
+function flipIfChanged(el, oldVal, newVal) {
+  el.textContent = newVal;
+  if (oldVal !== newVal) {
+    el.classList.remove('flip');
+    void el.offsetWidth; // restart animation
+    el.classList.add('flip');
+  }
+}
+
+function renderTicker(events) {
+  const el = document.getElementById('ticker');
+  if (!events.length) {
+    el.innerHTML = '<div class="empty-state">No arrivals recorded yet — the board fills in as trains reach platforms.</div>';
+    return;
+  }
+  el.innerHTML = events.map(ev => {
+    const color = LINE_COLORS[ev.line_id] || LINE_COLORS.unknown;
+    const textColor = lineTextColor(color);
+    const winnerLabel = ev.winner === 'model' ? 'MODEL' : ev.winner === 'tfl' ? 'TFL' : 'TIE';
+    return `
+      <div class="ticker-row">
+        <span class="line-badge" style="background:${color};color:${textColor}">${ev.line_id.toUpperCase()}</span>
+        <span class="station-name">${ev.station_name || ''}</span>
+        <span class="off-val">${ev.tfl_off.toFixed(1)}s</span>
+        <span class="off-val">${ev.model_off.toFixed(1)}s</span>
+        <span class="winner-tag ${ev.winner}">${winnerLabel}</span>
+      </div>`;
+  }).join('');
+}
+
+function renderChart(history) {
+  const wrap = document.getElementById('chart-wrap');
+  const empty = document.getElementById('chart-empty');
+  if (!history.length) {
+    empty.style.display = 'block';
+    return;
+  }
+  empty.style.display = 'none';
+
+  const labels = history.map(p => new Date(p.t).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}));
+  const values = history.map(p => Math.round(p.model_win_rate * 1000) / 10);
+
+  if (!chart) {
+    const ctx = document.getElementById('winrate-chart').getContext('2d');
+    chart = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels: labels,
+        datasets: [{
+          data: values,
+          borderColor: '#29abe2',
+          backgroundColor: 'rgba(41,171,226,0.08)',
+          borderWidth: 2,
+          pointRadius: 0,
+          tension: 0.25,
+          fill: true,
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        animation: { duration: 300 },
+        plugins: { legend: { display: false } },
+        scales: {
+          x: { ticks: { color: '#7d8592', maxTicksLimit: 8 }, grid: { color: '#232933' } },
+          y: { min: 0, max: 100, ticks: { color: '#7d8592', callback: v => v + '%' }, grid: { color: '#232933' } }
+        }
+      }
+    });
+  } else {
+    chart.data.labels = labels;
+    chart.data.datasets[0].data = values;
+    chart.update('none');
+  }
+}
+
+async function poll() {
+  try {
+    const res = await fetch('/api/state', { cache: 'no-store' });
+    const state = await res.json();
+
+    const dot = document.getElementById('status-dot');
+    const statusText = document.getElementById('status-text');
+    dot.className = 'dot' + (state.status === 'live' ? ' live' : state.status === 'error' ? ' error' : '');
+    statusText.textContent = state.status === 'live' ? 'live'
+      : state.status === 'error' ? ('error — ' + (state.last_error || 'unknown'))
+      : 'starting…';
+
+    document.getElementById('last-poll').textContent = state.last_poll
+      ? 'last poll ' + new Date(state.last_poll).toLocaleTimeString()
+      : '—';
+
+    flipIfChanged(document.getElementById('score-model'), lastScore.model, state.score.model);
+    flipIfChanged(document.getElementById('score-tfl'), lastScore.tfl, state.score.tfl);
+    document.getElementById('score-ties').textContent = state.score.ties;
+    lastScore = state.score;
+
+    document.getElementById('chip-mode').textContent = state.mode;
+    document.getElementById('chip-trained').textContent = state.model_trained_on;
+    document.getElementById('chip-tracked').textContent = state.tracked_count;
+
+    renderTicker(state.events);
+    renderChart(state.win_rate_history);
+  } catch (e) {
+    document.getElementById('status-text').textContent = 'dashboard offline';
+  }
+}
+
+poll();
+setInterval(poll, 3000);
+</script>
+
+</body>
+</html>
