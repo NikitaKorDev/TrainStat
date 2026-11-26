@@ -1,12 +1,13 @@
-# 🚇 Model vs TfL — Live Transit Prediction Dashboard
+# Model vs TfL: live arrival prediction dashboard
 
-A high-performance real-time analytics dashboard and **residual error-correction machine learning pipeline** that compares custom LightGBM machine learning predictions against official Transport for London (TfL) live arrival forecasts.
+A LightGBM model that tries to beat Transport for London's own arrival
+predictions, and a live dashboard that scores the two against each other as
+trains reach the platform.
 
----
-
-## 🌟 Overview
-
-Public transit APIs often exhibit systematic, predictable biases (e.g., overly optimistic clearance times during specific hours). This project acts as an intelligent wrapper around the **TfL Live Arrivals API**. It captures arrival telemetry, engineers advanced temporal and operational features, trains a LightGBM regressor on prediction errors (residuals), and pits its own corrected predictions against TfL in a real-time "duel" scoreboard.
+TfL's arrival forecasts have systematic biases (for example, by line, time of
+day and how far out the prediction is). Instead of predicting arrival time from
+scratch, the model predicts TfL's *error* (the residual) and corrects the
+official forecast by that amount.
 
 ```
 ┌─────────────────┐       ┌──────────────────┐       ┌──────────────────────┐
@@ -22,107 +23,69 @@ Public transit APIs often exhibit systematic, predictable biases (e.g., overly o
                          └──────────────────┘
 ```
 
----
+## Included data
 
-## 🚀 Key Features
+The repo ships `tfl_predictions.db` on purpose, so you can run the model and
+dashboard right away instead of collecting data for days first. It holds
+**247,125 recorded arrivals** (in both `train_stats` and `station_stats`)
+captured from the TfL API between 5 and 10 September 2026.
 
-* **Residual Error Correction:** Instead of predicting arrival time from scratch, the model predicts the *error offset* of TfL's forecast, making convergence faster and more accurate.
-* **Advanced Feature Engineering:**
-  * **Cyclical Time Encoding:** Sine and cosine transformations for smooth hour/minute handling (`time_sin`, `time_cos`).
-  * **Rolling Line Health Tracking:** Dynamic calculation of recent line-specific error buffers (`recent_line_delay`).
-  * **Operational Context:** Incorporates `lead_time`, `destination_name`, `direction`, `weekday`, and peak/off-peak indicators.
-* **Automated MLOps Loop:** Automatically collects historical data into SQLite (`train_stats`, `station_stats`) and triggers background model retraining every 500 new arrival samples (`RETRAIN_INTERVAL`).
-* **Real-Time Duels & Scoring:** Tracks live arrivals as trains clear platforms (`At Platform` or `timeToStation <= 1`), logs wins/losses for both the Model and TfL, and compiles detailed performance metrics.
-* **Flask Web Server:** Provides a live-updating API endpoint (`/api/state`) and dashboard interface.
+## How it works
 
----
+- **Residual target.** Each time a tracked train arrives (`At Platform` or
+  `timeToStation <= 1`), the gap between TfL's prediction and the actual
+  arrival is stored as `delta_seconds`. The model learns to predict that gap.
+- **Features.** Cyclical time encoding (`time_sin`, `time_cos`), weekday,
+  peak/off-peak, prediction lead time, destination, direction, and a rolling
+  per-line error (`recent_line_delay`).
+- **Retraining.** New arrivals are written to SQLite, and the model retrains
+  in a background thread every 500 new samples (`RETRAIN_INTERVAL`).
+- **Scoring.** For every arrival, whichever prediction (model or TfL) was
+  closer wins. The dashboard shows the running score, win rate over time, and
+  error statistics.
 
-## 🛠️ Tech Stack
+## Running it
 
-* **Backend / Engine:** Python 3.10+, Flask, Threading
-* **Machine Learning:** LightGBM (`lgb`), Pandas, NumPy
-* **Database:** SQLite (`tfl_predictions.db`)
-* **Data Source:** Transport for London (TfL) Open API
+Developed on Python 3.14.
 
----
-
-## 📦 Installation & Setup
-
-### 1. Clone or Download Files
-Ensure you have `app.py` and a `templates/dashboard.html` file in your working directory.
-
-### 2. Install Dependencies
-Create a `requirements.txt` file containing:
-```text
-flask==3.0.2
-lightgbm==4.3.0
-pandas==2.2.1
-numpy==1.26.4
-requests==2.31.0
-```
-
-Then install the dependencies:
 ```bash
 pip install -r requirements.txt
+python src/app.py
 ```
 
----
+Run it from the repo root, since the database path is relative. Then open
+<http://127.0.0.1:5051>. No API key is needed; the TfL arrivals endpoint is
+public.
 
-## 💻 Running the Application
+## Layout
 
-Start the Flask application and background tracking loop:
-
-```bash
-python app.py
+```text
+src/app.py                 dashboard: tracking loop, retraining, Flask server
+src/templates/dashboard.html
+src/main.py                data collector only (no model), logs arrivals to SQLite
+src/AI.py                  earlier console version: track, train, compare
+DE.py                      quick queries over the database
+tfl_predictions.db         included sample data (see above)
 ```
 
-Once running, open your browser and navigate to:
-👉 **[http://127.0.0.1:5051](http://127.0.0.1:5051)**
+## API
 
----
+- `GET /` serves the dashboard.
+- `GET /api/state` returns JSON: status (`starting`, `live`, `error`,
+  `crashed`), scoreboard (`model`, `tfl`, `ties`), number of tracked vehicles,
+  win-rate history, error statistics and recent events.
 
-## 📊 Database Schema
+## Database schema
 
-The SQLite database (`tfl_predictions_cloud.db`) automatically initializes and upgrades two primary tables:
+`train_stats`: `id`, `vehicle_id`, `line_id`, `delta_seconds`, `weekday`,
+`peak_hour`, `lead_time`, `destination_name`, `direction`, `recorded_at`.
 
-### 1. `train_stats`
-Tracks train-level arrival metrics, offsets, and engineered features:
-* `id` (INTEGER PRIMARY KEY)
-* `vehicle_id` (TEXT)
-* `line_id` (TEXT)
-* `delta_seconds` (REAL) - Actual error offset upon arrival
-* `weekday` (INTEGER)
-* `peak_hour` (BOOLEAN)
-* `lead_time` (REAL)
-* `destination_name` (TEXT)
-* `direction` (TEXT)
-* `recorded_at` (TIMESTAMP)
+`station_stats`: `id`, `naptan_id`, `station_name`, `delta_seconds`,
+`weekday`, `peak_hour`, `recorded_at`.
 
-### 2. `station_stats`
-Tracks location-specific historical error samples:
-* `id` (INTEGER PRIMARY KEY)
-* `naptan_id` (TEXT)
-* `station_name` (TEXT)
-* `delta_seconds` (REAL)
-* `weekday` (INTEGER)
-* `peak_hour` (BOOLEAN)
-* `recorded_at` (TIMESTAMP)
+Missing columns are added automatically on startup, so older databases still
+work.
 
----
+## License
 
-## 🔌 API Endpoints
-
-* **`GET /`**: Renders the live dashboard frontend (`dashboard.html`).
-* **`GET /api/state`**: Returns a real-time JSON payload containing:
-  * Current system status (`live`, `starting`, `error`, `crashed`)
-  * Scoreboard (`model`, `tfl`, `ties`)
-  * Active tracked vehicle count
-  * Rolling win-rate history array
-  * Global performance statistics (averages, best/worst deviations)
-  * Recent event logs
-
----
-
-## 🛡️ License
-
-This project is open-source and intended for educational, research, and performance-analysis purposes.
+MIT, see [LICENSE](LICENSE).

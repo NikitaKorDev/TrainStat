@@ -3,7 +3,7 @@ Model vs TfL — live dashboard (Updated for Advanced Feature Engineering)
 ------------------------------
 Run:
     pip install -r requirements.txt
-    python app.py
+    python src/app.py   (from the repo root)
 Then open http://127.0.0.1:5051
 """
 
